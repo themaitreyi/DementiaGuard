@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>DementiaGuard - AI Assistant</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+<body>
+    <div class="container">
+        <header>
+            <img src="{{ url_for('static', filename='logo.svg') }}" alt="DementiaGuard" />
+            <h1>DementiaGuard AI Assistant</h1>
+            <p>Your intelligent brain health companion</p>
+            <div class="nav-buttons">
+                <a href="/dashboard" class="btn-secondary">Dashboard</a>
+                <a href="/logout" class="btn-secondary">Logout</a>
+            </div>
+        </header>
+
+        <div class="main-content">
+            <div class="dashboard-section">
+                <h2>AI Health Assistant</h2>
+                <div class="chat">
+                    <div class="toolbar">
+                        <div></div>
+                        <div id="status" style="color:#6b73ff; font-weight: 600;">Ready to help</div>
+                    </div>
+                    <div id="messages" class="messages"></div>
+                    <div class="input-row">
+                        <input id="chatInput" type="text" placeholder="Ask me anything about brain health, cognitive wellness, or dementia care..." />
+                        <button id="sendBtn" class="btn-primary">Send</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script src="/config.js?v={{ asset_version }}"></script>
+    <script src="{{ url_for('static', filename='js/ai.js') }}"></script>
+</body>
+</html>
+<script>
+async function sendMessage() {
+    const userMessage = document.getElementById("userInput").value;
+
+    try {
+        const res = await fetch("/api/ai_chat", {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json"
+            },
+            body: JSON.stringify({ message: userMessage })
+        });
+
+        if (!res.ok) {
+            throw new Error("Server error " + res.status);
+        }
+
+        const data = await res.json();
+
+        if (data.reply) {
+            showMessage(data.reply, "bot");
+        } else {
+            showMessage("⚠️ " + (data.error || "Unknown error"), "bot");
+            console.error("Backend error:", data.trace);
+        }
+    } catch (err) {
+        showMessage("⚠️ Network error: " + err.message, "bot");
+    }
+}
+</script>
