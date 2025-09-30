@@ -1,10 +1,5 @@
-from flask import Flask, request, jsonify, render_template, redirect, url_for, session
+from flask import Flask, request, jsonify, render_template, redirect, url_for, session, flash, Response
 from flask_cors import CORS
-
-
-app = Flask(__name__)
-CORS(app)
-from flask import Flask, render_template, jsonify, request, redirect, url_for, session, flash, Response
 import sqlite3
 import json
 from datetime import datetime
@@ -12,6 +7,7 @@ from werkzeug.security import generate_password_hash, check_password_hash
 from functools import wraps
 import os
 from dotenv import load_dotenv
+import logging
 import google.generativeai as genai
 import traceback
 
@@ -27,8 +23,30 @@ api_base_url = os.getenv("API_BASE_URL", "")
 if api_key:
     genai.configure(api_key=api_key)
 
+def build_model():
+    """Create a GenerativeModel with stable generation config and relaxed safety to reduce false blocks."""
+    generation_config = {
+        'temperature': 0.7,
+        'top_p': 0.9,
+        'top_k': 40,
+        'max_output_tokens': 1024,
+    }
+    # Relax safety to avoid over-blocking safe health info. Keep defaults if lib rejects these values.
+    safety_settings = [
+        {"category": "HARM_CATEGORY_HATE_SPEECH", "threshold": "BLOCK_NONE"},
+        {"category": "HARM_CATEGORY_HARASSMENT", "threshold": "BLOCK_NONE"},
+        {"category": "HARM_CATEGORY_SEXUAL_CONTENT", "threshold": "BLOCK_NONE"},
+        {"category": "HARM_CATEGORY_DANGEROUS_CONTENT", "threshold": "BLOCK_NONE"},
+    ]
+    try:
+        return genai.GenerativeModel("gemini-1.5-flash", generation_config=generation_config, safety_settings=safety_settings)
+    except Exception:
+        # Fallback to model without explicit settings if version mismatch
+        return genai.GenerativeModel("gemini-1.5-flash")
+
 app = Flask(__name__)
 app.secret_key = 'your_secret_key_here'
+CORS(app)
 
 
 # Cache-busting for static assets
@@ -37,6 +55,9 @@ _asset_version = os.getenv('ASSET_VERSION', str(int(datetime.now().timestamp()))
 @app.context_processor
 def inject_asset_version():
     return { 'asset_version': _asset_version }
+
+# Basic logging
+logging.basicConfig(level=logging.INFO, format='[%(asctime)s] %(levelname)s in %(module)s: %(message)s')
 
 
 # ----------------- DB INIT -----------------
@@ -209,13 +230,14 @@ def get_sessions(user_id):
     conn.close()
     records = []
     for row in rows:
-        scores = json.loads(row[0])
+        scores = json.loads(row[0]) if row and row[0] else {}
         records.append({
             'timestamp': row[1],
             'risk_score': row[2],
             'cognitive': scores.get('cognitive', 0),
             'speech': scores.get('speech', 0),
-            'behavior': scores.get('behavior', 0)
+            'behavior': scores.get('behavior', 0),
+            'puzzle': scores.get('puzzle', 0)
         })
     return jsonify({'records': records})
 
@@ -230,26 +252,51 @@ def generate_report():
     c.execute("SELECT scores FROM sessions_data WHERE user_id= ?", (user_id,))
     rows = c.fetchall()
     conn.close()
-    baseline = {'cognitive': 0, 'speech': 0, 'behavior': 0}
-    if rows:
-        total = len(rows)
+    # Build baseline averages from prior sessions (include puzzle if available)
+    baseline = {'cognitive': 0.0, 'speech': 0.0, 'behavior': 0.0, 'puzzle': 0.0}
+    baseline_count = len(rows)
+    if baseline_count:
         for row in rows:
-            scores = json.loads(row[0])
-            baseline['cognitive'] += scores.get('cognitive', 0)
-            baseline['speech'] += scores.get('speech', 0)
-            baseline['behavior'] += scores.get('behavior', 0)
-        baseline = {k: v / total for k, v in baseline.items()}
+            s = json.loads(row[0])
+            baseline['cognitive'] += s.get('cognitive', 0)
+            baseline['speech'] += s.get('speech', 0)
+            baseline['behavior'] += s.get('behavior', 0)
+            baseline['puzzle'] += s.get('puzzle', 0)
+        for k in baseline.keys():
+            baseline[k] = baseline[k] / baseline_count
+
     current = data['current_scores']
+    # Ensure puzzle exists in current for consistency
+    current.setdefault('puzzle', 0)
+
+    # Calculate fair risk
+    keys = ['cognitive', 'speech', 'behavior', 'puzzle']
+    overall_current = sum(current.get(k, 0) for k in keys) / len(keys)
+
     deviations = {}
-    risk_score = 0
-    for key in ['cognitive', 'speech', 'behavior']:
-        if baseline.get(key):
-            dev = abs(current[key] - baseline[key]) / baseline[key] * 100
-            deviations[key] = dev
-            risk_score += dev
-        else:
-            risk_score += 20
-    risk_score = min(risk_score, 100)
+    # If we have very few sessions (< 3), baseline is unreliable. Use non-baseline risk.
+    if baseline_count < 3:
+        # Risk is inverse of current overall performance
+        risk_score = max(0.0, 100.0 - overall_current)
+        # Populate deviations as simple distance from 100 for transparency
+        for k in keys:
+            deviations[k] = max(0.0, 100.0 - float(current.get(k, 0)))
+    else:
+        # With baseline: compute per-domain drop from baseline (no division by small numbers)
+        drops = []
+        for k in keys:
+            b = float(baseline.get(k, 0.0))
+            cur = float(current.get(k, 0.0))
+            if b <= 0.0:
+                # No baseline for this key; approximate deviation as distance from 100
+                dev = max(0.0, 100.0 - cur)
+            else:
+                dev = max(0.0, b - cur)  # how much lower than baseline
+            deviations[k] = dev
+            drops.append(dev)
+        # Average drop across domains as risk (bounded 0..100)
+        risk_score = min(100.0, max(0.0, sum(drops) / len(drops)))
+
     return jsonify({
         'risk_score': round(risk_score, 1),
         'deviations': deviations,
@@ -304,26 +351,123 @@ def ai_chat():
 
         # Check if API key is available
         if not api_key:
-            # Fallback responses for common questions
-            return get_fallback_response(user_message)
+            logging.warning('AI chat requested but GEMINI_API_KEY is not set.')
+            return jsonify({'reply': 'The AI is temporarily unavailable. Please try again.'}), 503
 
         try:
-            model = genai.GenerativeModel("gemini-1.5-flash")
-            response = model.generate_content(
-                [f"You are a helpful brain health assistant focused on cognitive wellness and dementia care. Be concise, friendly, and informative.\n\nUser: {user_message}"]
-            )
+            # Support simple context by accepting optional messages array
+            messages = payload.get('messages')
+            if isinstance(messages, list) and messages:
+                # Build a single prompt with brief history
+                history_text = []
+                for m in messages[-10:]:
+                    role = m.get('role', 'user')
+                    content = m.get('content', '')
+                    history_text.append(f"{role.title()}: {content}")
+                prompt = (
+                    "You are a helpful brain health assistant focused on cognitive wellness and dementia care. "
+                    "Be concise, friendly, and informative.\n\n" + "\n".join(history_text) + f"\nUser: {user_message}"
+                )
+            else:
+                prompt = (
+                    "You are a helpful brain health assistant focused on cognitive wellness and dementia care. "
+                    f"Be concise, friendly, and informative.\n\nUser: {user_message}"
+                )
+
+            model = build_model()
+            response = model.generate_content(prompt)
 
             answer = getattr(response, "text", None)
-            if not answer and response.candidates:
+            if not answer and getattr(response, 'candidates', None):
                 answer = response.candidates[0].content.parts[0].text
 
             return jsonify({'reply': answer or "Sorry, I couldn't generate a response."})
         except Exception as ai_error:
-            # Fallback if AI fails
-            return get_fallback_response(user_message)
+            logging.exception('Gemini generate_content failed in /api/ai_chat')
+            # Friendly error if AI fails
+            return jsonify({'reply': 'The AI is temporarily unavailable. Please try again.'}), 503
 
     except Exception as e:
-        return jsonify({'error': 'Service temporarily unavailable'}), 500
+        logging.exception('Unexpected error in /api/ai_chat')
+        return jsonify({'reply': 'The AI is temporarily unavailable. Please try again.'}), 500
+
+@app.route('/api/ai_chat_stream', methods=['POST'])
+@login_required
+def ai_chat_stream():
+    try:
+        payload = request.json or {}
+        user_message = (payload.get('message') or '').strip()
+        messages = payload.get('messages') if isinstance(payload.get('messages'), list) else []
+
+        if not user_message and not messages:
+            return Response("", mimetype='text/plain; charset=utf-8')
+
+        if not api_key:
+            logging.warning('AI chat stream requested but GEMINI_API_KEY is not set.')
+            def fallback_stream():
+                yield "The AI is temporarily unavailable. Please try again."
+            return Response(fallback_stream(), mimetype='text/plain; charset=utf-8')
+
+        def generate():
+            try:
+                # Build prompt with brief history
+                history_text = []
+                for m in messages[-10:]:
+                    role = m.get('role', 'user')
+                    content = m.get('content', '')
+                    history_text.append(f"{role.title()}: {content}")
+                if user_message:
+                    history_text.append(f"User: {user_message}")
+                prompt = (
+                    "You are a helpful brain health assistant focused on cognitive wellness and dementia care. "
+                    "Be concise, friendly, and informative.\n\n" + "\n".join(history_text)
+                )
+
+                model = build_model()
+                response = model.generate_content(prompt, stream=True)
+                for chunk in response:
+                    text = getattr(chunk, 'text', None)
+                    if not text and getattr(chunk, 'candidates', None):
+                        try:
+                            parts = chunk.candidates[0].content.parts
+                            text = ''.join(getattr(p, 'text', '') for p in parts if getattr(p, 'text', ''))
+                        except Exception:
+                            text = None
+                    if text:
+                        yield text
+            except Exception:
+                logging.exception('Streaming generation failed; attempting single-shot fallback')
+                # Fallback to non-stream single-shot generation so user still gets a response
+                try:
+                    model = build_model()
+                    single = model.generate_content(prompt)
+                    ans = getattr(single, 'text', None)
+                    if not ans and getattr(single, 'candidates', None):
+                        ans = single.candidates[0].content.parts[0].text
+                    yield (ans or "The AI is temporarily unavailable. Please try again.")
+                except Exception:
+                    logging.exception('Single-shot fallback failed in /api/ai_chat_stream')
+                    yield "The AI is temporarily unavailable. Please try again."
+
+        return Response(generate(), mimetype='text/plain; charset=utf-8')
+    except Exception:
+        logging.exception('Unexpected error in /api/ai_chat_stream')
+        return Response("The AI is temporarily unavailable. Please try again.", mimetype='text/plain; charset=utf-8', status=500)
+
+@app.route('/api/ai_health')
+def ai_health():
+    """Simple health check for Gemini connectivity (no login required)."""
+    try:
+        if not api_key:
+            return jsonify({'ok': False, 'reason': 'no_api_key'}), 503
+        model = build_model()
+        test_prompt = 'Return a 1-line status: OK'
+        resp = model.generate_content(test_prompt)
+        text = getattr(resp, 'text', '') or 'OK'
+        return jsonify({'ok': True, 'reply': text[:200]})
+    except Exception as e:
+        logging.exception('AI health check failed')
+        return jsonify({'ok': False, 'reason': 'exception'}), 503
 
 def get_fallback_response(message):
     """Provide fallback responses for common brain health questions"""
@@ -428,6 +572,81 @@ def get_fallback_response(message):
             "Great question! I'm your brain health assistant, so feel free to ask about anything related to cognitive wellness, memory, or brain health maintenance."
         ]
         return jsonify({'reply': default_responses[hash(message) % len(default_responses)]})
+
+def get_fallback_response_text(message: str) -> str:
+    """Return the same fallback content as text (for streaming or plain usage)."""
+    message_lower = (message or '').lower()
+    def pick(arr):
+        return arr[hash(message) % len(arr)]
+    if any(word in message_lower for word in ['hi', 'hello', 'hey', 'good morning', 'good afternoon', 'good evening']):
+        return pick([
+            "Hello there! How are you feeling today? I'm here to help with any brain health questions you might have.",
+            "Hi! Welcome to DementiaGuard. How can I assist you with your cognitive wellness today?",
+            "Hello! I'm your brain health companion. What would you like to know about maintaining good cognitive function?",
+            "Good to see you! Are you looking for information about brain health, memory, or cognitive wellness?",
+        ])
+    if any(word in message_lower for word in ['memory', 'forget', 'remember', 'forgetting']):
+        return pick([
+            "Memory issues can be concerning. Try memory exercises like puzzles, reading, or learning new skills. If problems persist, consult a healthcare provider.",
+            "Engage in mentally stimulating activities, maintain social connections, and get quality sleep to support memory.",
+            "Track when memory issues occur and discuss patterns with your healthcare provider for better evaluation.",
+            "Crossword puzzles, Sudoku, or learning new skills can strengthen cognitive function; regular physical exercise helps too.",
+        ])
+    if any(word in message_lower for word in ['dementia', 'alzheimer', 'cognitive decline']):
+        return pick([
+            "Dementia is a general term for memory loss and cognitive decline. Early detection and medical consultation are important.",
+            "Alzheimer's is the most common form of dementia. Early diagnosis supports better planning and care.",
+            "Risk factors include age, genetics, and lifestyle. Regular exercise, a healthy diet, and mental stimulation may help reduce risk.",
+            "If you're concerned about dementia, please consult a healthcare provider for a proper evaluation.",
+        ])
+    if any(word in message_lower for word in ['exercise', 'activity', 'physical', 'workout', 'fitness']):
+        return pick([
+            "Regular aerobic exercise and strength training can improve cognitive function and reduce dementia risk.",
+            "Exercise boosts brain blood flow and supports new brain cells. Aim for 150 minutes of moderate activity per week.",
+            "Dancing, swimming, or gardening can be excellent for brain health.",
+            "Even a daily 30-minute walk can improve memory and attention.",
+        ])
+    if any(word in message_lower for word in ['diet', 'food', 'nutrition', 'eat', 'eating']):
+        return pick([
+            "Favor a Mediterranean-style diet: fruits, vegetables, whole grains, lean proteins, and healthy fats.",
+            "Omega-3s, antioxidants, and B vitamins support brain function—fish, nuts, berries, leafy greens.",
+            "The MIND diet (Mediterranean + DASH) targets dementia risk reduction.",
+            "Limit processed foods and added sugars; choose whole foods for optimal brain function.",
+        ])
+    if any(word in message_lower for word in ['sleep', 'rest', 'tired', 'insomnia', 'sleeping']):
+        return pick([
+            "Aim for 7–9 hours of quality sleep. Good sleep aids memory consolidation and cognitive function.",
+            "Poor sleep can impair attention and decision-making. Create a relaxing sleep routine and limit screens before bed.",
+            "Maintain a consistent sleep schedule and comfortable environment to improve sleep quality.",
+            "If sleep issues persist, consider discussing them with a healthcare provider (e.g., to evaluate apnea).",
+        ])
+    if any(word in message_lower for word in ['stress', 'anxiety', 'worry', 'stressed', 'pressure']):
+        return pick([
+            "Try relaxation techniques like meditation, deep breathing, or yoga to manage stress.",
+            "Regular exercise, mindfulness, and social support effectively reduce stress.",
+            "High stress can impact memory—consider progressive muscle relaxation or guided imagery.",
+            "If stress significantly affects daily life, seek professional support for coping strategies.",
+        ])
+    if any(word in message_lower for word in ['assessment', 'test', 'evaluation', 'check', 'screening']):
+        return pick([
+            "Our assessment monitors memory, speech, visual processing, and reaction time to track brain health.",
+            "Regular assessments can detect early cognitive changes and inform timely interventions.",
+            "We evaluate multiple cognitive domains to provide a clear picture of your brain health.",
+            "Early detection supports better care and outcomes. Regular screening is beneficial.",
+        ])
+    if any(word in message_lower for word in ['brain', 'cognitive', 'mental', 'mind', 'intelligence']):
+        return pick([
+            "Brain health benefits from diet, exercise, sleep, social ties, and mental stimulation.",
+            "Challenge your brain with new activities and lifelong learning to build cognitive reserve.",
+            "Managing chronic conditions like diabetes and hypertension protects cognitive function.",
+            "A holistic approach—nutrition, activity, sleep, connection—supports cognitive wellness.",
+        ])
+    return pick([
+        "I'm here to help with brain health! Ask about memory, prevention, exercises, diet, sleep, or stress.",
+        "I specialize in brain health and cognitive wellness. What would you like to explore today?",
+        "Curious about maintaining brain health or preventing decline? I'm here to guide you.",
+        "Ask me anything related to cognitive wellness, memory, or brain health maintenance.",
+    ])
 
 
 if __name__ == '__main__':

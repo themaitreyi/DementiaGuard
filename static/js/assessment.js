@@ -5,6 +5,7 @@ let currentStep = 0;
 let scores = { cognitive: 0, speech: 0, puzzle: 0, behavior: 0 };
 let baseline = {};
 let recognition;
+let reactionTimeout = null;
 let reactionStart;
 let currentNumbers = [];
 let speechStartTime;
@@ -12,6 +13,8 @@ let speechTimer;
 let puzzleAnimals = [];
 let puzzleOrder = [];
 let puzzleScore = 0;
+let isAdvancing = false; // debounce guard for nextStep
+let isUIInitialized = false; // guard to avoid duplicate bindings
 
 const steps = [
     { title: 'Cognitive Test: Listen and Repeat Numbers', content: '<div id="cognitiveTest"><p>Listen carefully to the numbers I will speak, then type them back.</p><div id="numberDisplay" style="font-size: 2rem; font-weight: bold; color: #667eea; margin: 20px 0; min-height: 50px;"></div><button id="playNumbers" class="btn-primary">🎵 Play Numbers</button><br><br><input id="digitInput" type="text" placeholder="Type the numbers you heard" style="margin: 10px 0;"><button id="submitDigits">✅ Submit Answer</button></div>' },
@@ -21,8 +24,8 @@ const steps = [
 ];
 
 const prompts = {
-    en: { welcome: 'Welcome to DementiaGuard', digits: 'Listen and repeat the digits', speech: 'Describe your daily routine', behavior: 'Click when the button turns green' },
-    hi: { welcome: 'डिमेंशियागार्ड में आपका स्वागत है', digits: 'सुनें और अंकों को दोहराएं', speech: 'अपनी दैनिक दिनचर्या का वर्णन करें', behavior: 'बटन हरा होने पर क्लिक करें' }
+    en: { welcome: 'Welcome to DementiaGuard', digits: 'Listen and repeat the digits', speech: 'Describe your daily routine', puzzle: 'Find the animals in the correct order', behavior: 'Click when the button turns green' },
+    hi: { welcome: 'डिमेंशियागार्ड में आपका स्वागत है', digits: 'सुनें और अंकों को दोहराएं', speech: 'अपनी दैनिक दिनचर्या का वर्णन करें', puzzle: 'जानवरों को सही क्रम में ढूंढें', behavior: 'बटन हरा होने पर क्लिक करें' }
 };
 let lang = navigator.language.includes('hi') ? 'hi' : 'en';
 
@@ -37,13 +40,16 @@ document.addEventListener('DOMContentLoaded', () => {
 
 // Fallback: Try to initialize after a delay if DOMContentLoaded didn't work
 setTimeout(() => {
-    if (document.getElementById('startBtn') && !document.getElementById('startBtn').onclick) {
+    if (!isUIInitialized && document.getElementById('startBtn')) {
         console.log('Fallback initialization...');
         initAssessmentUI();
     }
 }, 500);
 
 function initAssessmentUI() {
+    if (isUIInitialized) {
+        return;
+    }
     console.log('Initializing assessment UI...');
     const startBtn = document.getElementById('startBtn');
     const onboarding = document.getElementById('onboarding');
@@ -58,11 +64,11 @@ function initAssessmentUI() {
     }
     
     console.log('DOM elements found, setting up event listeners...');
-    speak(prompts[lang].welcome);
     
     // Set up event listeners
-    startBtn.onclick = startAssessment;
-    startBtn.addEventListener('click', startAssessment); // Double ensure it works
+    // Ensure single binding
+    startBtn.onclick = null;
+    startBtn.addEventListener('click', startAssessment, { once: false });
     document.getElementById('nextBtn').onclick = nextStep;
     document.getElementById('recordBtn').onclick = toggleSpeech;
     document.getElementById('submitBehavior').onclick = submitBehavior;
@@ -73,6 +79,7 @@ function initAssessmentUI() {
         langToggle.onclick = toggleLanguage;
     }
     
+    isUIInitialized = true;
     console.log('Assessment UI initialized successfully');
 }
 
@@ -82,14 +89,20 @@ function toggleLanguage() {
     if (langToggle) {
         langToggle.textContent = `Toggle Language (${lang === 'en' ? 'Hindi' : 'English'})`;
     }
+    // This is a user-initiated event, so it's safe to speak
     speak(prompts[lang].welcome);
     if (currentStep >= 0) loadStep(currentStep);
 }
 
 function speak(text) {
-    const utterance = new SpeechSynthesisUtterance(text);
-    utterance.lang = lang;
-    speechSynthesis.speak(utterance);
+    try {
+        if (!window.speechSynthesis) return;
+        const utterance = new SpeechSynthesisUtterance(text);
+        utterance.lang = lang;
+        window.speechSynthesis.speak(utterance);
+    } catch (e) {
+        // silently ignore speech errors
+    }
 }
 
 // Generate random numbers for cognitive test
@@ -146,14 +159,26 @@ function startAssessment() {
         console.error('Onboarding or assessment section not found');
         return;
     }
+    if (assessment.classList.contains('active')) {
+        // Already started; avoid double-start
+        return;
+    }
     console.log('Switching to assessment view...');
     onboarding.classList.remove('active');
     assessment.classList.add('active');
+    // First speech after user activation (safe with permissions)
+    speak(prompts[lang].welcome);
     loadStep(0);
 }
 
 function loadStep(step) {
     currentStep = step;
+    // Cleanup: stop any timers/recognition and reaction timeouts from previous step
+    try {
+        if (speechTimer) { clearInterval(speechTimer); speechTimer = null; }
+        if (recognition) { recognition.onresult = null; recognition.onerror = null; recognition.stop(); recognition = null; }
+    } catch (e) { /* noop */ }
+    if (reactionTimeout) { clearTimeout(reactionTimeout); reactionTimeout = null; }
     const stepTitle = document.getElementById('stepTitle');
     const content = document.getElementById('content');
     const progress = document.getElementById('progress');
@@ -167,7 +192,6 @@ function loadStep(step) {
     setTimeout(() => {
         progress.style.width = `${(step + 1) * 25}%`; // 4 steps now
         recordBtn.style.display = step === 1 ? 'inline' : 'none';
-        speak(prompts[lang][step === 0 ? 'digits' : step === 1 ? 'speech' : step === 2 ? 'puzzle' : 'behavior']);
         
         // Attach event listeners to dynamically created elements
         const submitDigitsBtn = document.getElementById('submitDigits');
@@ -180,27 +204,80 @@ function loadStep(step) {
             playNumbersBtn.onclick = playNumbers;
         }
         
+        const nextBtn = document.getElementById('nextBtn');
+
         if (step === 1) {
+            // Speech step: auto-start recording and disable Next while recording
             setupSpeechTimer();
+            if (nextBtn) nextBtn.disabled = true;
+            try {
+                toggleSpeech();
+            } catch (e) {
+                console.warn('Auto-start speech failed, awaiting user gesture', e);
+                if (nextBtn) nextBtn.disabled = false;
+            }
         } else if (step === 2) {
             setupPuzzle();
+            if (nextBtn) nextBtn.disabled = false;
         } else if (step === 3) {
+            // Ensure instruction text is visible and button exists
+            const holder = document.getElementById('content');
+            if (holder && !holder.querySelector('#reactionInstructions')) {
+                const info = document.createElement('div');
+                info.id = 'reactionInstructions';
+                info.style.cssText = 'margin-bottom:8px; color:#334155; font-weight:600;';
+                info.textContent = 'Click the button when it turns green.';
+                holder.prepend(info);
+            }
+
+            // Guard: if reaction button is missing for any reason, inject it
+            if (!document.getElementById('reactionBtn')) {
+                if (holder) {
+                    const btn = document.createElement('button');
+                    btn.id = 'reactionBtn';
+                    btn.style.background = 'grey';
+                    btn.style.fontSize = '18px';
+                    btn.style.padding = '14px 20px';
+                    btn.textContent = 'Wait...';
+                    holder.prepend(btn);
+                }
+            }
+
+            // Initialize behavior UI
             startReactionTest();
             setupMoodBar();
+            if (nextBtn) nextBtn.disabled = false;
         }
     }, 100);
 }
 
 function checkDigits() {
     console.log('Checking digits...');
-    const input = document.getElementById('digitInput').value.trim();
+    const input = (document.getElementById('digitInput')?.value || '').trim();
     const correct = currentNumbers.join('');
     const userInput = input.replace(/\s+/g, ''); // Remove spaces
     
     console.log('Expected:', correct);
     console.log('User input:', userInput);
     
-    // Calculate accuracy
+    // Validation: ensure a number sequence has been played and input provided
+    if (!correct || correct.length === 0) {
+        const numberDisplay = document.getElementById('numberDisplay');
+        if (numberDisplay) {
+            numberDisplay.innerHTML = '<span style="color:#dc3545;">Please click "Play Numbers" first and then enter what you heard.</span>';
+        }
+        return;
+    }
+    if (!userInput) {
+        const numberDisplay = document.getElementById('numberDisplay');
+        if (numberDisplay) {
+            numberDisplay.innerHTML = '<span style="color:#ffc107;">You did not enter any digits. You can try again or click Next to skip (score will be 0).</span>';
+        }
+        scores.cognitive = 0;
+        return;
+    }
+
+    // Calculate accuracy safely
     let accuracy = 0;
     if (userInput === correct) {
         accuracy = 100;
@@ -213,7 +290,8 @@ function checkDigits() {
                 correctCount++;
             }
         }
-        accuracy = (correctCount / correct.length) * 100;
+        // Guard against divide-by-zero
+        accuracy = correct.length > 0 ? (correctCount / correct.length) * 100 : 0;
     }
     
     scores.cognitive = Math.round(accuracy);
@@ -245,9 +323,20 @@ function setupSpeechTimer() {
 }
 
 function toggleSpeech() {
+    // Check Web Speech API support
+    const SpeechAPI = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SpeechAPI) {
+        const t = document.getElementById('transcript');
+        if (t) t.innerHTML = 'Speech recognition is not supported in this browser. You can proceed to the next step.';
+        const nextBtn = document.getElementById('nextBtn');
+        if (nextBtn) nextBtn.disabled = false;
+        scores.speech = 0;
+        return;
+    }
     if (!recognition) {
-        recognition = new (window.SpeechRecognition || window.webkitSpeechRecognition)();
-        recognition.lang = 'auto'; // Auto-detect language
+        recognition = new SpeechAPI();
+        // Use browser language; 'auto' is not valid for Web Speech API
+        recognition.lang = navigator.language || 'en-US';
         recognition.maxAlternatives = 3;
         recognition.continuous = true; // Changed to continuous for 30 seconds
         recognition.interimResults = true;
@@ -279,11 +368,22 @@ function toggleSpeech() {
         
         recognition.onerror = (event) => {
             console.error('Speech recognition error:', event.error);
-            document.getElementById('transcript').innerHTML = 'Error: ' + event.error;
-            stopSpeechRecording();
+            const t = document.getElementById('transcript');
+            if (t) t.innerHTML = 'Speech not available: ' + event.error + '. Click "Record Speech" to try again.';
+            // Re-enable controls so user can proceed
+            const nextBtn = document.getElementById('nextBtn');
+            if (nextBtn) nextBtn.disabled = false;
+            recognition && recognition.stop();
+            recognition = null;
         };
         
-        recognition.start();
+        try {
+            recognition.start();
+        } catch (err) {
+            console.warn('recognition.start() threw:', err);
+            const nextBtn = document.getElementById('nextBtn');
+            if (nextBtn) nextBtn.disabled = false;
+        }
         document.getElementById('recordBtn').innerText = '⏹️ Stop Recording';
     } else {
         stopSpeechRecording();
@@ -318,6 +418,8 @@ function stopSpeechRecording() {
     }
     
     document.getElementById('recordBtn').innerText = '🎤 Record Speech';
+    const nextBtn = document.getElementById('nextBtn');
+    if (nextBtn) nextBtn.disabled = false; // Re-enable Next after recording
     
     // Process the final transcript
     setTimeout(() => {
@@ -416,19 +518,23 @@ async function translateToEnglish(text, sourceLang) {
 function analyzeSpeech(original, translation) {
     const words = translation.toLowerCase().split(/\s+/).filter(w => w.length > 0);
     const uniqueWords = new Set(words).size;
-    const diversity = uniqueWords / words.length;
+    const diversity = words.length > 0 ? (uniqueWords / words.length) : 0;
     
     let analysis = [];
     
     // Word count analysis
-    if (words.length < 10) {
+    if (words.length === 0) {
+        analysis.push('⚠️ No speech detected');
+    } else if (words.length < 10) {
         analysis.push('⚠️ Short response - try to speak more');
     } else if (words.length > 50) {
         analysis.push('✅ Good length response');
     }
     
     // Vocabulary diversity
-    if (diversity < 0.3) {
+    if (words.length === 0) {
+        // skip diversity feedback when no words
+    } else if (diversity < 0.3) {
         analysis.push('⚠️ Low vocabulary diversity');
     } else if (diversity > 0.6) {
         analysis.push('✅ Rich vocabulary');
@@ -450,7 +556,7 @@ function analyzeSpeech(original, translation) {
 function calculateSpeechScore(transcript, translation, confidence) {
     const words = translation.toLowerCase().split(/\s+/).filter(w => w);
     const uniqueWords = new Set(words).size;
-    const diversity = uniqueWords / words.length;
+    const diversity = words.length > 0 ? (uniqueWords / words.length) : 0;
     
     let score = 0;
     
@@ -474,7 +580,9 @@ function calculateSpeechScore(transcript, translation, confidence) {
     const dailyMentions = dailyWords.filter(word => translation.toLowerCase().includes(word)).length;
     score += Math.min(dailyMentions * 2, 10);
     
-    return Math.round(Math.min(score, 100));
+    // Ensure finite number
+    if (!Number.isFinite(score)) score = 0;
+    return Math.round(Math.min(Math.max(score, 0), 100));
 }
 
 function startReactionTest() {
@@ -483,7 +591,17 @@ function startReactionTest() {
         console.error('Reaction button not found');
         return;
     }
-    setTimeout(() => {
+    // Clear any previous pending timeout to avoid multiple triggers
+    if (reactionTimeout) {
+        clearTimeout(reactionTimeout);
+        reactionTimeout = null;
+    }
+    // Reset initial state
+    btn.style.background = 'grey';
+    btn.textContent = 'Wait...';
+    btn.onclick = null;
+
+    reactionTimeout = setTimeout(() => {
         btn.style.background = 'green';
         btn.textContent = 'Click Now!';
         reactionStart = Date.now();
@@ -564,11 +682,26 @@ function updateMood() {
 }
 
 function nextStep() {
+    if (isAdvancing) return; // debounce
+    isAdvancing = true;
+    // Graceful skip handling: warn if skipping without recording anything
+    if (currentStep === 0 && (scores.cognitive === 0) && (currentNumbers?.length || 0) > 0) {
+        // User attempted digits but got 0; allow skip silently
+    }
+    if (currentStep === 1 && typeof scores.speech !== 'number') {
+        scores.speech = 0; // ensure numeric
+    }
+    if (currentStep === 2 && typeof scores.puzzle !== 'number') {
+        scores.puzzle = 0; // ensure numeric
+    }
+
     if (currentStep < 3) loadStep(currentStep + 1);
     else {
         document.getElementById('assessment').classList.remove('active');
         document.getElementById('behavior').classList.add('active');
     }
+    // Release debounce after a short delay to prevent double-increment
+    setTimeout(() => { isAdvancing = false; }, 350);
 }
 
 function submitBehavior() {
@@ -586,6 +719,8 @@ function submitBehavior() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ current_scores: scores })
     }).then(res => res.json()).then(data => {
+        const isHealthy = overallScore >= 70;
+        const conclusionMsg = isHealthy ? 'Safe / Healthy' : 'At Risk / Consult a doctor';
         document.getElementById('riskDisplay').innerHTML = `
             <div style="text-align: center; padding: 20px;">
                 <h3 style="color: #667eea; margin-bottom: 20px;">📊 Your Assessment Results</h3>
@@ -624,9 +759,22 @@ function submitBehavior() {
                     </div>
                 </div>
                 
+                <div style="background: #fff; padding: 16px; border-radius: 12px; border-left: 4px solid #20c997; margin: 10px 0;">
+                    <h4 style="margin: 0 0 8px 0;">Risk Score</h4>
+                    <div style="display:flex; align-items:center; gap:12px;">
+                        <div style="flex:1; height: 10px; background:#f1f5f9; border-radius: 6px; overflow:hidden;">
+                            <div style="height:100%; width:${(data.risk_score ?? 0)}%; background:${(data.risk_score ?? 0) > 70 ? '#dc3545' : (data.risk_score ?? 0) > 40 ? '#ffc107' : '#28a745'};"></div>
+                        </div>
+                        <div style="font-weight:600; color:#334155;">${Math.round(data.risk_score ?? 0)}%</div>
+                    </div>
+                </div>
+
                 <div style="background: linear-gradient(135deg, #667eea, #764ba2); color: white; padding: 20px; border-radius: 15px; margin: 20px 0;">
                     <h3>Overall Score: ${overallScore}%</h3>
                     <p style="margin: 10px 0;">${getOverallAssessment(overallScore)}</p>
+                </div>
+                <div style="background: ${isHealthy ? '#e6fffa' : '#fff5f5'}; padding: 14px 16px; border-radius: 8px; border: 1px solid ${isHealthy ? '#b2f5ea' : '#fed7d7'}; color: ${isHealthy ? '#065f46' : '#991b1b'};">
+                    <strong>Status:</strong> ${conclusionMsg}
                 </div>
                 
                 <div style="background: #fff; padding: 20px; border-radius: 10px; margin: 20px 0; text-align: left;">
@@ -644,7 +792,36 @@ function submitBehavior() {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ scores: scores, risk_score: data.risk_score || overallScore })
-        });
+        }).catch(() => {});
+    }).catch(err => {
+        console.error('Report generation failed, using fallback:', err);
+        const isHealthy = overallScore >= 70;
+        const conclusionMsg = isHealthy ? 'Safe / Healthy' : 'At Risk / Consult a doctor';
+        document.getElementById('riskDisplay').innerHTML = `
+            <div style="text-align: center; padding: 20px;">
+                <h3 style="color: #667eea; margin-bottom: 20px;">📊 Your Assessment Results</h3>
+                <div style="background: linear-gradient(135deg, #667eea, #764ba2); color: white; padding: 20px; border-radius: 15px; margin: 20px 0;">
+                    <h3>Overall Score: ${overallScore}%</h3>
+                    <p style="margin: 10px 0;">${getOverallAssessment(overallScore)}</p>
+                </div>
+                <div style="background: ${isHealthy ? '#e6fffa' : '#fff5f5'}; padding: 14px 16px; border-radius: 8px; border: 1px solid ${isHealthy ? '#b2f5ea' : '#fed7d7'}; color: ${isHealthy ? '#065f46' : '#991b1b'};">
+                    <strong>Status:</strong> ${conclusionMsg}
+                </div>
+                <div style="background: #fff; padding: 20px; border-radius: 10px; margin: 20px 0; text-align: left;">
+                    <h4>📋 Detailed Analysis:</h4>
+                    ${analysis}
+                </div>
+                <div style="background: #e8f5e8; padding: 15px; border-radius: 10px; margin: 20px 0;">
+                    <strong>💡 Recommendation:</strong> ${getRecommendation(overallScore)}
+                </div>
+            </div>
+        `;
+        // Save session even if report API failed
+        fetch(`${API_BASE_URL}/api/save_session`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ scores: scores, risk_score: overallScore })
+        }).catch(() => {});
     });
 }
 
@@ -772,7 +949,7 @@ function handlePuzzleClick(cell, item) {
     
     if (puzzleAnimals.includes(item)) {
         const expectedIndex = puzzleOrder.indexOf(item);
-        const currentCorrectCount = document.querySelectorAll('.puzzle-cell').filter(el => 
+        const currentCorrectCount = Array.from(document.querySelectorAll('.puzzle-cell')).filter(el =>
             el.style.background === 'rgb(40, 167, 69)' || el.style.background === '#28a745'
         ).length;
         
@@ -783,6 +960,8 @@ function handlePuzzleClick(cell, item) {
             cell.style.transform = 'scale(1.05)';
             cell.style.boxShadow = '0 4px 8px rgba(40, 167, 69, 0.3)';
             puzzleScore++;
+            // Update puzzle score incrementally (percentage of correct finds)
+            scores.puzzle = Math.round((puzzleScore / puzzleAnimals.length) * 100);
             
             // Check if puzzle is complete
             if (puzzleScore === puzzleAnimals.length) {
@@ -794,7 +973,7 @@ function handlePuzzleClick(cell, item) {
             } else {
                 document.getElementById('puzzleScore').innerHTML = `
                     <p style="color: #6b73ff; font-weight: 600; margin-bottom: 8px;">Find these animals in order: ${puzzleOrder.join(' → ')}</p>
-                    <p style="color: #4a5568;">Score: ${puzzleScore}/${puzzleAnimals.length}</p>
+                    <p style="color: #4a5568;">Score: ${puzzleScore}/${puzzleAnimals.length} (${scores.puzzle}%)</p>
                 `;
             }
         } else {

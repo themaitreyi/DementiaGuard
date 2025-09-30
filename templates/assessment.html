@@ -75,6 +75,6 @@
     <script>
         window.CURRENT_USER_ID = {{ user_id }};
     </script>
-    <script src="{{ url_for('static', filename='js/assessment.js') }}"></script>
+    <script src="{{ url_for('static', filename='js/assessment.js') }}?v={{ asset_version }}"></script>
 </body>
 </html>

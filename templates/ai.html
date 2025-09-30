@@ -23,7 +23,13 @@
                 <h2>AI Health Assistant</h2>
                 <div class="chat">
                     <div class="toolbar">
-                        <div></div>
+                        <div style="display:flex; gap:8px; align-items:center;">
+                            <button id="clearBtn" class="btn-secondary" title="Clear chat">Clear</button>
+                            <button id="micBtn" class="btn-secondary" title="Voice input">🎤</button>
+                            <label style="display:flex; align-items:center; gap:6px; font-size: 14px;">
+                                <input type="checkbox" id="ttsToggle" checked /> TTS
+                            </label>
+                        </div>
                         <div id="status" style="color:#6b73ff; font-weight: 600;">Ready to help</div>
                     </div>
                     <div id="messages" class="messages"></div>
@@ -40,33 +46,4 @@
     <script src="{{ url_for('static', filename='js/ai.js') }}"></script>
 </body>
 </html>
-<script>
-async function sendMessage() {
-    const userMessage = document.getElementById("userInput").value;
 
-    try {
-        const res = await fetch("/api/ai_chat", {
-            method: "POST",
-            headers: {
-                "Content-Type": "application/json"
-            },
-            body: JSON.stringify({ message: userMessage })
-        });
-
-        if (!res.ok) {
-            throw new Error("Server error " + res.status);
-        }
-
-        const data = await res.json();
-
-        if (data.reply) {
-            showMessage(data.reply, "bot");
-        } else {
-            showMessage("⚠️ " + (data.error || "Unknown error"), "bot");
-            console.error("Backend error:", data.trace);
-        }
-    } catch (err) {
-        showMessage("⚠️ Network error: " + err.message, "bot");
-    }
-}
-</script>

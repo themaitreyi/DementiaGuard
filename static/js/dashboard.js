@@ -36,12 +36,13 @@ function fetchRecords() {
                         <td>${record.risk_score.toFixed(1)}</td>
                         <td>${record.cognitive}</td>
                         <td>${record.speech}</td>
+                        <td>${record.puzzle ?? 0}</td>
                         <td>${record.behavior}</td>
                     `;
                 });
                 console.log(`Displayed ${data.records.length} records`);
             } else {
-                tbody.innerHTML = '<tr><td colspan="5" style="text-align: center; color: #666;">No records found. Complete an assessment to see your data.</td></tr>';
+                tbody.innerHTML = '<tr><td colspan="6" style="text-align: center; color: #666;">No records found. Complete an assessment to see your data.</td></tr>';
                 console.log('No records found');
             }
         })
@@ -49,7 +50,7 @@ function fetchRecords() {
             console.error('Error fetching records:', err);
             const tbody = document.getElementById('recordsBody');
             if (tbody) {
-                tbody.innerHTML = '<tr><td colspan="5" style="text-align: center; color: #ff6b6b;">Error loading records. Please try again.</td></tr>';
+                tbody.innerHTML = '<tr><td colspan="6" style="text-align: center; color: #ff6b6b;">Error loading records. Please try again.</td></tr>';
             }
         });
 }

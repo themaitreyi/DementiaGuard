@@ -100,12 +100,14 @@ header p {
 
 /* Section styling */
 .section {
-    display: none;
+    /* Hide sections by default; force to avoid overrides */
+    display: none !important;
     animation: fadeInUp 0.6s ease-out;
 }
 
 .section.active {
-    display: block;
+    /* Show the currently active section; force to avoid overrides */
+    display: block !important;
 }
 
 @keyframes fadeInUp {
