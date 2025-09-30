@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>DementiaGuard - Assessment</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+<body>
+    <div class="container">
+        <header>
+            <img src="{{ url_for('static', filename='logo.svg') }}" alt="DementiaGuard" />
+            <h1>DementiaGuard Assessment</h1>
+            <p>Comprehensive brain health evaluation</p>
+            <div class="nav-buttons">
+                <button id="langToggle" class="btn-secondary">Toggle Language (English)</button>
+                <a href="/dashboard" class="btn-secondary">Dashboard</a>
+                <a href="/logout" class="btn-secondary">Logout</a>
+            </div>
+        </header>
+
+        <div class="main-content">
+            <div id="onboarding" class="section active dashboard-section">
+                <h2>Welcome! Let's build your baseline.</h2>
+                <p>This assessment will help us understand your cognitive health patterns. The process takes about 5-10 minutes and includes three simple tests.</p>
+                <div style="text-align: center; margin: 24px 0;">
+                    <button id="startBtn" class="btn-primary" style="font-size: 16px; padding: 16px 32px;">Start Assessment</button>
+                </div>
+            </div>
+
+            <div id="assessment" class="section dashboard-section">
+                <div class="progress-bar">
+                    <div id="progress" class="progress-fill"></div>
+                </div>
+                <h2 id="stepTitle">Cognitive Test: Digit Span</h2>
+                <div id="content" style="min-height: 200px; padding: 20px; background: #f8f9fc; border-radius: 12px; margin: 20px 0; border: 1px solid #e2e8f0;">
+                    <!-- Dynamic content here -->
+                </div>
+                <div style="text-align: center; margin: 20px 0;">
+                    <button id="nextBtn" class="btn-primary">Next</button>
+                    <button id="recordBtn" class="btn-secondary" style="display: none;">Record Speech</button>
+                </div>
+            </div>
+
+            <div id="behavior" class="section dashboard-section">
+                <h2>Quick Mood Check</h2>
+                <div style="text-align: center; margin: 24px 0;">
+                    <label style="font-size: 16px; margin: 16px 0; display: block;">Today's mood: <span id="moodValue" style="color: #6b73ff; font-weight: 600;">Neutral</span></label>
+                    <input type="range" id="moodSlider" min="1" max="5" value="3" style="width: 300px; margin: 16px 0;">
+                    <div style="display: flex; justify-content: space-between; width: 300px; margin: 0 auto; font-size: 12px; color: #4a5568;">
+                        <span>Very Low</span>
+                        <span>Low</span>
+                        <span>Neutral</span>
+                        <span>Good</span>
+                        <span>Very Good</span>
+                    </div>
+                </div>
+                <div style="text-align: center;">
+                    <button id="submitBehavior" class="btn-primary" style="font-size: 16px; padding: 12px 24px;">Submit & Finish</button>
+                </div>
+            </div>
+
+            <div id="report" class="section dashboard-section">
+                <h2>Your Assessment Report</h2>
+                <div id="riskDisplay"></div>
+                <div style="text-align: center; margin: 24px 0;">
+                    <button id="newSession" class="btn-primary">New Session</button>
+                    <a href="/dashboard" class="btn-primary">View Dashboard</a>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script src="/config.js?v={{ asset_version }}"></script>
+    <script>
+        window.CURRENT_USER_ID = {{ user_id }};
+    </script>
+    <script src="{{ url_for('static', filename='js/assessment.js') }}?v={{ asset_version }}"></script>
+</body>
+</html>

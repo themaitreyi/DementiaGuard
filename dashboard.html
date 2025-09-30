@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>DementiaGuard - Dashboard</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+<body>
+    <div class="container">
+        <header>
+            <img src="{{ url_for('static', filename='logo.svg') }}" alt="DementiaGuard" />
+            <h1>DementiaGuard Dashboard</h1>
+            <p>Your comprehensive brain health monitoring platform</p>
+            <div class="nav-buttons">
+                <a href="/assessment" class="btn-secondary">Start Assessment</a>
+                <a href="/ai" class="btn-secondary">AI Assistant</a>
+                <a href="/logout" class="btn-secondary">Logout</a>
+            </div>
+        </header>
+
+        <div class="main-content">
+            <div class="dashboard-section">
+                <h2>Health Records</h2>
+                <table id="recordsTable">
+                    <thead>
+                        <tr>
+                            <th>Date</th>
+                            <th>Risk Score</th>
+                            <th>Cognitive</th>
+                            <th>Speech</th>
+                            <th>Puzzle</th>
+                            <th>Behavior</th>
+                        </tr>
+                    </thead>
+                    <tbody id="recordsBody">
+                        <!-- Filled by JS -->
+                    </tbody>
+                </table>
+            </div>
+
+            <div class="dashboard-section">
+                <h2>Medical History</h2>
+                <form id="historyForm">
+                    <label>Age: <input type="number" id="age" min="18" max="120" placeholder="Enter your age"></label>
+                    <label>Previous Diagnoses: <input type="text" id="previousDiagnoses" placeholder="e.g., Mild Cognitive Impairment"></label>
+                    <label>Medications: <input type="text" id="medications" placeholder="e.g., Donepezil"></label>
+                    <button type="submit" class="btn-primary">Update History</button>
+                </form>
+                <div id="historyDisplay">
+                    <!-- Filled by JS -->
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script src="/config.js?v={{ asset_version }}"></script>
+    <script>
+        window.CURRENT_USER_ID = {{ user_id }};
+    </script>
+    <script src="{{ url_for('static', filename='js/dashboard.js') }}"></script>
+</body>
+</html>

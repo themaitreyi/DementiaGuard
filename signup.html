@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>DementiaGuard - Sign Up</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+<body>
+    <div class="container">
+        <header>
+            <img src="{{ url_for('static', filename='logo.svg') }}" alt="DementiaGuard" />
+            <h1>Join DementiaGuard</h1>
+            <p>Start your brain health journey today</p>
+        </header>
+
+        <div class="main-content">
+            <div class="dashboard-section" style="max-width: 500px; margin: 0 auto;">
+                {% with messages = get_flashed_messages() %}
+                    {% if messages %}
+                        <div class="flash-message">{{ messages[0] }}</div>
+                    {% endif %}
+                {% endwith %}
+                
+                <form method="POST">
+                    <label>Username: <input type="text" name="username" required placeholder="Choose a username"></label>
+                    <label>Email: <input type="email" name="email" required placeholder="Enter your email address"></label>
+                    <label>Password: <input type="password" name="password" required placeholder="Create a strong password"></label>
+                    <label>Confirm Password: <input type="password" name="confirm_password" required placeholder="Confirm your password"></label>
+                    <button type="submit" class="btn-primary" style="width: 100%; font-size: 16px; padding: 15px;">Create Account</button>
+                </form>
+                
+                <div style="text-align: center; margin-top: 24px;">
+                    <p style="color: #4a5568;">Already have an account? <a href="/login" style="color: #6b73ff; font-weight: 600;">Sign in here</a></p>
+                </div>
+            </div>
+        </div>
+    </div>
+</body>
+</html>

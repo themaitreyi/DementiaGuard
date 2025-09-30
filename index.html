@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>DementiaGuard - Brain Health Monitoring</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+<body>
+    <div class="container">
+        <header>
+            <img src="{{ url_for('static', filename='logo.svg') }}" alt="DementiaGuard" />
+            <h1>DementiaGuard</h1>
+            <p>Advanced brain health monitoring and cognitive assessment platform</p>
+            <div class="nav-buttons">
+                <a class="btn-secondary" href="{{ url_for('login') }}">Login</a>
+                <a class="btn-primary" href="{{ url_for('signup') }}">Get Started</a>
+            </div>
+        </header>
+
+        <div class="main-content">
+            {% with messages = get_flashed_messages() %}
+                {% if messages %}
+                    <div class="flash-message">{{ messages[0] }}</div>
+                {% endif %}
+            {% endwith %}
+            
+            <div class="dashboard-section" style="text-align: center; padding: 4rem 2rem;">
+                <div style="background: linear-gradient(135deg, #6b73ff, #9c88ff); color: white; padding: 16px 24px; border-radius: 8px; margin-bottom: 24px; display: inline-block;">
+                    <span style="font-size: 12px; font-weight: 600; letter-spacing: 1px;">EARLY ACCESS</span>
+                </div>
+                <h2 style="font-size: 2.5rem; margin-bottom: 16px; color: #2d3748; font-weight: 600;">Track, Assess, and Monitor Brain Health</h2>
+                <p style="font-size: 1.1rem; color: #4a5568; max-width: 700px; margin: 0 auto 32px; line-height: 1.6;">Build your baseline with quick cognitive, speech, and behavior checks. Get intelligent risk insights and keep your healthcare provider informed with comprehensive reports.</p>
+                
+                <div style="display: flex; gap: 16px; justify-content: center; margin: 32px 0; flex-wrap: wrap;">
+                    <a class="btn-primary" href="{{ url_for('signup') }}" style="font-size: 16px; padding: 16px 32px;">Start Your Journey</a>
+                    <a class="btn-secondary" href="{{ url_for('login') }}" style="font-size: 16px; padding: 16px 32px;">I Have an Account</a>
+                </div>
+            </div>
+
+            <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 24px; margin: 48px 0;">
+                <div class="dashboard-section" style="text-align: center;">
+                    <div style="width: 60px; height: 60px; background: linear-gradient(135deg, #6b73ff, #9c88ff); border-radius: 12px; margin: 0 auto 16px; display: flex; align-items: center; justify-content: center; color: white; font-size: 24px; font-weight: 600;">F</div>
+                    <h3 style="color: #6b73ff; margin-bottom: 12px; font-size: 1.25rem; font-weight: 600;">Fast Assessments</h3>
+                    <p style="color: #4a5568; line-height: 1.6; font-size: 14px;">Three quick, scientifically-designed steps that take just minutes to complete. No lengthy questionnaires or complex procedures.</p>
+                </div>
+                
+                <div class="dashboard-section" style="text-align: center;">
+                    <div style="width: 60px; height: 60px; background: linear-gradient(135deg, #6b73ff, #9c88ff); border-radius: 12px; margin: 0 auto 16px; display: flex; align-items: center; justify-content: center; color: white; font-size: 24px; font-weight: 600;">A</div>
+                    <h3 style="color: #6b73ff; margin-bottom: 12px; font-size: 1.25rem; font-weight: 600;">AI-Powered Insights</h3>
+                    <p style="color: #4a5568; line-height: 1.6; font-size: 14px;">Get personalized recommendations and intelligent analysis powered by advanced AI technology. Simple language, no medical jargon.</p>
+                </div>
+                
+                <div class="dashboard-section" style="text-align: center;">
+                    <div style="width: 60px; height: 60px; background: linear-gradient(135deg, #6b73ff, #9c88ff); border-radius: 12px; margin: 0 auto 16px; display: flex; align-items: center; justify-content: center; color: white; font-size: 24px; font-weight: 600;">P</div>
+                    <h3 style="color: #6b73ff; margin-bottom: 12px; font-size: 1.25rem; font-weight: 600;">Privacy First</h3>
+                    <p style="color: #4a5568; line-height: 1.6; font-size: 14px;">Your data stays secure and private. You control what information to share and when. HIPAA-compliant and encrypted.</p>
+                </div>
+            </div>
+
+            <!-- Dementia Information Section -->
+            <div style="margin: 60px 0;">
+                <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(350px, 1fr)); gap: 24px; margin-bottom: 40px;">
+                    <!-- What is Dementia Block -->
+                    <div class="dashboard-section" style="text-align: left;">
+                        <h3 style="color: #6b73ff; margin-bottom: 16px; font-size: 1.25rem; font-weight: 600;">Understanding Dementia</h3>
+                        <p style="color: #4a5568; line-height: 1.6; margin-bottom: 12px;">
+                            Dementia is a general term for memory loss and other cognitive abilities serious enough to interfere with daily life. It's not a specific disease but rather a group of symptoms affecting memory, thinking, and social abilities.
+                        </p>
+                        <ul style="color: #4a5568; line-height: 1.6; padding-left: 20px;">
+                            <li>Alzheimer's disease (60-80% of cases)</li>
+                            <li>Vascular dementia</li>
+                            <li>Lewy body dementia</li>
+                            <li>Frontotemporal dementia</li>
+                        </ul>
+                    </div>
+
+                    <!-- How Dementia Affects People Block -->
+                    <div class="dashboard-section" style="text-align: left;">
+                        <h3 style="color: #6b73ff; margin-bottom: 16px; font-size: 1.25rem; font-weight: 600;">How Dementia Affects People</h3>
+                        <p style="color: #4a5568; line-height: 1.6; margin-bottom: 12px;">
+                            Dementia affects each person differently, but common symptoms include:
+                        </p>
+                        <ul style="color: #4a5568; line-height: 1.6; padding-left: 20px;">
+                            <li>Memory loss and confusion</li>
+                            <li>Difficulty with language and communication</li>
+                            <li>Problems with visual and spatial abilities</li>
+                            <li>Impaired reasoning and judgment</li>
+                            <li>Changes in personality and behavior</li>
+                        </ul>
+                    </div>
+
+                    <!-- Prevention and Causes Block -->
+                    <div class="dashboard-section" style="text-align: left;">
+                        <h3 style="color: #6b73ff; margin-bottom: 16px; font-size: 1.25rem; font-weight: 600;">Prevention & Risk Factors</h3>
+                        <p style="color: #4a5568; line-height: 1.6; margin-bottom: 12px;">
+                            While some risk factors can't be changed, many lifestyle factors can help reduce dementia risk:
+                        </p>
+                        <ul style="color: #4a5568; line-height: 1.6; padding-left: 20px;">
+                            <li>Regular physical exercise</li>
+                            <li>Healthy diet (Mediterranean style)</li>
+                            <li>Mental stimulation and learning</li>
+                            <li>Social engagement</li>
+                            <li>Quality sleep and stress management</li>
+                        </ul>
+                    </div>
+                </div>
+
+                <!-- Call to Action -->
+                <div style="background: linear-gradient(135deg, #6b73ff, #9c88ff); color: white; padding: 32px; border-radius: 16px; text-align: center; margin: 40px 0;">
+                    <h3 style="margin-bottom: 16px; font-size: 1.5rem; font-weight: 600;">Early Detection Matters</h3>
+                    <p style="margin-bottom: 24px; opacity: 0.95; font-size: 1.1rem;">
+                        Regular cognitive assessments can help detect early changes in brain function, allowing for timely intervention and better outcomes.
+                    </p>
+                    <a href="{{ url_for('signup') }}" class="btn-primary" style="background: white; color: #6b73ff; font-size: 16px; padding: 16px 32px; text-decoration: none; display: inline-block; border-radius: 8px; font-weight: 600;">
+                        Start Your Assessment Today
+                    </a>
+                </div>
+            </div>
+
+            <div style="text-align: center; margin: 60px 0; color: #999; font-size: 14px;">
+                © 2024 DementiaGuard - Empowering Brain Health
+            </div>
+        </div>
+    </div>
+</body>
+</html>

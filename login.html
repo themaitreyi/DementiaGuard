@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>DementiaGuard - Login</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+<body>
+    <div class="container">
+        <header>
+            <img src="{{ url_for('static', filename='logo.svg') }}" alt="DementiaGuard" />
+            <h1>Welcome Back</h1>
+            <p>Sign in to access your brain health dashboard</p>
+        </header>
+
+        <div class="main-content">
+            <div class="dashboard-section" style="max-width: 500px; margin: 0 auto;">
+                {% with messages = get_flashed_messages() %}
+                    {% if messages %}
+                        <div class="flash-message">{{ messages[0] }}</div>
+                    {% endif %}
+                {% endwith %}
+                
+                <form method="POST">
+                    <label>Username or Email: <input type="text" name="username_email" required placeholder="Enter your username or email"></label>
+                    <label>Password: <input type="password" name="password" required placeholder="Enter your password"></label>
+                    <button type="submit" class="btn-primary" style="width: 100%; font-size: 16px; padding: 15px;">Sign In</button>
+                </form>
+                
+                <div style="text-align: center; margin-top: 24px;">
+                    <p style="color: #4a5568;">Don't have an account? <a href="/signup" style="color: #6b73ff; font-weight: 600;">Create one here</a></p>
+                </div>
+            </div>
+        </div>
+    </div>
+</body>
+</html>
